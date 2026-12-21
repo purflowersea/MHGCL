@@ -126,30 +126,26 @@ def smile_to_graph(datapath, ligands):
     smiles_max_node_degree = []
     num_rel_mol_update = 0
 
-    # 遍历每个药物的SMILES序列
     for d in ligands.keys():
-        lg = Chem.MolToSmiles(Chem.MolFromSmiles(ligands[d]))  ##还是smiles序列
+        lg = Chem.MolToSmiles(Chem.MolFromSmiles(ligands[d]))
         c_size, features, edge_index, rel_index, s_edge_index, s_value, s_rel, deg = single_smile_to_graph(lg)
 
-        if c_size == 0: ##证明这个药物只由一个atom组成，这种的不考虑
+        if c_size == 0:
             continue
 
-        # 更新分子图的最大关系数量
         if max(s_value) > num_rel_mol_update:
             num_rel_mol_update = max(s_value)
 
-        # 将图数据转换为 PyTorch Geometric 的 Data 对象
         edge_index = torch.tensor(edge_index, dtype=torch.long)
         x = torch.tensor(features, dtype=torch.float)
 
         data = Data(x=x, edge_index=edge_index)
-        data.rel_index = torch.tensor(rel_index, dtype=torch.long)  # 添加其他属性
+        data.rel_index = torch.tensor(rel_index, dtype=torch.long)
         data.s_edge_index = torch.tensor(s_edge_index, dtype=torch.long)
         data.s_value = torch.tensor(s_value, dtype=torch.float)
         data.s_rel = torch.tensor(s_rel, dtype=torch.long)
         data.deg = deg
 
-        # 保存分子图信息以及原始 SMILES 序列，转换 Data 为字典
         smile_graph[d] = {
             "graph_info": data_to_dict(data),
             "smiles": ligands[d]
@@ -163,10 +159,7 @@ def smile_to_graph(datapath, ligands):
 
 
 def data_to_dict(data):
-    """
-    将 PyTorch Geometric Data 对象转换为元组
-    返回: (c_size, features, edge_index, rel_index, sp_edge_index, sp_value, sp_rel, deg)
-    """
+
     c_size = data.x.size(0)
     features = data.x.tolist()
     edge_index = data.edge_index.tolist()
@@ -176,7 +169,6 @@ def data_to_dict(data):
     s_rel = data.s_rel.tolist()
     deg = data.deg.tolist() if isinstance(data.deg, (np.ndarray, torch.Tensor)) else data.deg
     
-    # 返回元组，与参考代码格式一致
     return (c_size, features, edge_index, rel_index, s_edge_index, s_value, s_rel, deg)
 
 
@@ -205,20 +197,16 @@ def single_smile_to_graph(smile):
     mol_edge_index = mol_index[:,:2]
     mol_rel_index = mol_index[:,2]
 
-    ##在这个位置应该计算的是最短路径
     s_edge_index_value = calculate_shortest_path(mol_edge_index)
     s_edge_index = s_edge_index_value[:, :2]
     s_value = s_edge_index_value[:, 2]
     s_rel = s_value
-    s_rel[np.where(s_value == 1)] = mol_rel_index  ##将直接相连的关
+    s_rel[np.where(s_value == 1)] = mol_rel_index
     s_rel[np.where(s_value != 1)] += 23
 
     assert len(s_edge_index) == len(s_value)
     assert len(s_edge_index) == len(s_rel)
 
-    ##c_size:原子的个数
-    ##features:每个原子的特征 c_size * 67
-    ##edge_index:边 n_edges * 2
     return c_size, features, mol_edge_index.tolist(), mol_rel_index.tolist(), s_edge_index.tolist(), s_value.tolist(), s_rel.tolist(), max(degrees)
 
 def calculate_shortest_path(edge_index):
@@ -295,24 +283,16 @@ def read_network(path):
     return num_node, edge_index, rel_index, num_rel
 
 def load_protein_embeddings(path="protein_embeddings.pt"):
-    """
-    加载 ESM-2 生成的蛋白质嵌入
-    参数:
-        path: ESM-2 嵌入文件的路径
-    返回:
-        embedding_dict: {protein_id: embedding_tensor} 的字典
-    """
+
     print(f"Loading ESM-2 embeddings from {path}")
     
     data = torch.load(path)
     embeddings = data['embeddings']  # shape: [num_proteins, 1280]
-    descriptions = data['descriptions']  # 蛋白质序列描述列表
-    
-    # 创建 description 到 embedding 的映射
+    descriptions = data['descriptions']
+
     embedding_dict = {}
     for desc, emb in zip(descriptions, embeddings):
-        # 从描述中提取蛋白质 ID
-        # 例如: ">sp|P35228|NOS2_HUMAN" -> "P35228"
+
         try:
             protein_id = desc.split('|')[1]
             embedding_dict[protein_id] = emb
@@ -324,29 +304,22 @@ def load_protein_embeddings(path="protein_embeddings.pt"):
     return embedding_dict
 
 def read_targets(target_path, esm2_embeddings=None):
-    """
-    读取靶点数据并使用 ESM-2 嵌入
-    """
+
     print(f"Reading target data from {target_path}")
     
-    # 读取 CSV 文件
     df = pd.read_csv(target_path)
     
-    # 初始化结果字典和计数器
     drug_target_map = {}
     embedding_dim = 1280
     drugs_with_embeddings = 0
     total_drugs = 0
     
-    # 按药物ID分组处理靶点
     grouped = df.groupby('Drug IDs')
     
     for drug_id, group in grouped:
         total_drugs += 1
-        # 收集该药物所有靶点的嵌入
         target_embeddings = []
         
-        # 获取该药物的所有UniProt IDs
         uniprot_ids = group['UniProt ID'].dropna().unique()
         
         for uniprot_id in uniprot_ids:
@@ -354,11 +327,9 @@ def read_targets(target_path, esm2_embeddings=None):
                 target_embeddings.append(esm2_embeddings[uniprot_id])
         
         if target_embeddings:
-            # 如果找到靶点嵌入，取平均值
             drug_target_map[str(drug_id)] = torch.stack(target_embeddings).mean(dim=0)
             drugs_with_embeddings += 1
         else:
-            # 如果没有找到靶点嵌入，使用零向量
             drug_target_map[str(drug_id)] = torch.zeros(embedding_dim)
     
     print(f"\nTarget Processing Statistics:")
@@ -377,83 +348,39 @@ def read_smiles(path):
         for line in f.readlines():
             id, sequence = line.strip().split("\t")
             if id not in out:
-                out[id] = sequence  ## 这里面的id是str类型
+                out[id] = sequence 
 
     return out
 
 
 def generate_node_subgraphs(dataset, drug_id, network_edge_index, network_rel_index, num_rel, args):
-    """生成节点子图的主函数，根据数据集特征自动选择最佳采样方法"""
 
     method = args.extractor
     edge_index = torch.from_numpy(np.array(network_edge_index).T) ##[2, num_edges]
     rel_index = torch.from_numpy(np.array(network_rel_index))
 
-    row, col = edge_index
-    reverse_edge_index = torch.stack((col, row),0)
-    undirected_edge_index = torch.cat((edge_index, reverse_edge_index),1)
-
+    actual_method = method
     paths = "data/" + str(dataset) + "/" + str(method) + "/"
-
-    if not os.path.exists(paths):
-        os.mkdir(paths)
-
-    # 如果是自适应方法，使用adaptive_sampling来决定具体的采样方法
     if method == "adaptive":
-        # 直接从rel_index获取关系类型数量，无需构建完整图
-        unique_relations = set(rel_index.numpy().tolist())
-        n_relations = len(unique_relations)
-        
-        # 构建NetworkX图用于分析密度
-        g = nx.DiGraph()
-        g.name = dataset  # 设置图名称
-        
-        print(f"正在分析数据集特征...")
-        print(f"关系类型总数: {n_relations}")
-        
-        # 使用所有边构建图
-        edge_list = undirected_edge_index.transpose(1, 0).numpy().tolist()
-        print(f"构建图用于密度分析 (添加 {len(edge_list)} 条边)...")
-        
-        # 使用tqdm添加进度条
-        for i, (src, dst) in tqdm.tqdm(enumerate(edge_list), total=len(edge_list), desc="构建图"):
-            g.add_edge(src, dst)
-        
-        # 计算图密度
-        n_nodes = g.number_of_nodes()
-        n_edges = g.number_of_edges()
-        density = (2.0 * n_edges) / (n_nodes * (n_nodes - 1)) if n_nodes > 1 else 0
-        
-        # 根据关系类型数量和密度选择最佳方法
-        RELATION_THRESHOLD = 20  # 关系类型数量阈值
-        DENSITY_THRESHOLD = 0.001  # 密度阈值
-        
-        if n_relations < RELATION_THRESHOLD and density > DENSITY_THRESHOLD:
-            actual_method = "randomWalk"
-        else:
-            actual_method = "probability"
-        
-        print(f"原始边数量: {len(network_edge_index)}")
-        print(f"无向图边数量: {undirected_edge_index.shape[1]}")
-        print(f"图分析结果: 节点数={n_nodes}, 边数={n_edges}, 关系类型数量={n_relations}, 图密度={density:.6f}")
-        print(f"根据图特征选择最佳子图提取方法: {actual_method}")
-    else:
-        # 非自适应方法，直接使用指定的方法
-        actual_method = method
-    
-    # 根据选择的方法调用相应的提取器
+        actual_method, n_relations, density = select_best_sampling_method(
+            edge_index.numpy(), rel_index.numpy()
+        )
+        print(f"KG density={density:.8f}, relations={n_relations}, method={actual_method}")
+    os.makedirs(paths, exist_ok=True)
+
+    undirected_edge_index = torch.cat((edge_index, edge_index.flip(0)), dim=1)
+
     if actual_method == "khop-subtree":
         subgraphs, max_degree, max_rel_num = subtreeExtractor(drug_id, undirected_edge_index, rel_index, paths, num_rel,
                                                              fixed_num=args.fixed_num, khop=args.khop)
     elif actual_method == "probability":
-        pagerank_paths = "data/" + str(dataset) + "/" + str(actual_method) + "/pageRank.json"
+        pagerank_paths = os.path.join("data", str(dataset), actual_method, "pageRank.json")
         subgraphs, max_degree, max_rel_num = probExtractor(drug_id, undirected_edge_index, rel_index, paths, num_rel,
                                                           fixed_num=args.fixed_num, pagerank_path=pagerank_paths)
     elif actual_method == "randomWalk":
         subgraphs, max_degree, max_rel_num = rwExtractor(drug_id, undirected_edge_index, rel_index, paths, num_rel,
                                                         sub_num=args.graph_fixed_num, length=args.fixed_num)
     
-    # 统计生成子图的药物数量
     drugs_with_subgraph = list(subgraphs.keys())
     print(f"Successfully generated subgraphs for {len(drugs_with_subgraph)}/{len(drug_id)} drugs")
     
@@ -484,7 +411,6 @@ def subtreeExtractor(drug_id, edge_index, rel_index, shortest_paths, num_rel, fi
         row, col = sub_edge_index
         all_degree.append(torch.max(degree(col)).item())
 
-        ##因为这里面会涉及到multi-relation，所以在添加子图的时候，要把多条边都添加进去
         new_s_edge_index = sub_edge_index.transpose(1,0).numpy().tolist()
         new_s_value = [1 for _ in range(len(new_s_edge_index))]
         new_s_rel = sub_rel_index.numpy().tolist()
@@ -499,7 +425,7 @@ def subtreeExtractor(drug_id, edge_index, rel_index, shortest_paths, num_rel, fi
         sp_value = edge_index_value[:, 2]
 
         for i in range(len(sp_edge_index)):
-            if sp_value[i] == 1:  ##也是保证多关系的边全部在数据里
+            if sp_value[i] == 1:
                 continue
             else:
                 s_edge_index.append(sp_edge_index[i].tolist())
@@ -532,7 +458,7 @@ def probExtractor(drug_id, edge_index, rel_index, shortest_paths, num_rel, fixed
                 max_rel = 0
                 max_degree = 0
                 for s in subgraphs.keys():
-                    # 先检查子图是否为空，再调用max()
+
                     if subgraphs[s][6]:
                         max_rel = max(subgraphs[s][6]) if max(subgraphs[s][6]) > max_rel else max_rel
                     if subgraphs[s][7]:
@@ -541,7 +467,7 @@ def probExtractor(drug_id, edge_index, rel_index, shortest_paths, num_rel, fixed
             return subgraphs, max_degree, max_rel
         except Exception as e:
             print(f"Error loading JSON from {json_path}: {e}")
-            return {}, 0, 0  # 确保返回空字典和默认值
+            return {}, 0, 0 
 
     g = nx.DiGraph()
     g.add_edges_from(edge_index.transpose(1, 0).tolist())
@@ -559,21 +485,19 @@ def probExtractor(drug_id, edge_index, rel_index, shortest_paths, num_rel, fixed
 
     undirected_rel_index = torch.cat((rel_index, rel_index), 0)
 
-    num_rel_update = []  # 确保num_rel_update始终初始化为空列表
+    num_rel_update = [] 
     max_degree = []
     subgraphs = {}
 
     for d in drug_id:
         subsets = [int(d)]
 
-        # 检查 PageRank 的概率分布
         if np.sum(page_dict[d]) == 0:
             print(f"Warning: PageRank for drug {d} is all zeros. Skipping...")
             continue
 
-        # 归一化概率分布
         probs = np.array(page_dict[d], dtype='float64')
-        probs = probs / np.sum(probs)  # 确保概率和为1
+        probs = probs / np.sum(probs)
 
         try:
             neighbors = np.random.choice(
@@ -588,8 +512,7 @@ def probExtractor(drug_id, edge_index, rel_index, shortest_paths, num_rel, fixed
         subsets.extend(neighbors)
         subsets = list(set(subsets))
 
-        # 检查邻居采样结果
-        if len(subsets) == 1:  # 只有药物节点自己
+        if len(subsets) == 1:
             print(f"Warning: No neighbors sampled for drug {d}. Skipping...")
             continue
 
@@ -624,7 +547,7 @@ def probExtractor(drug_id, edge_index, rel_index, shortest_paths, num_rel, fixed
             print(f"Warning: Empty subgraph generated for drug {d}. Skipping...")
             continue
 
-        num_rel_update.append(int(np.max(s_rel)) if s_rel else 0)  # 处理空s_rel的情况，默认值为0
+        num_rel_update.append(int(np.max(s_rel)) if s_rel else 0)
         max_degree.append(torch.max(degree(col_sub)).item())
 
         subgraphs[d] = subsets, new_s_edge_index, new_s_rel, mapping_list, s_edge_index, s_value, s_rel, torch.max(degree(col_sub)).item()
@@ -632,7 +555,6 @@ def probExtractor(drug_id, edge_index, rel_index, shortest_paths, num_rel, fixed
     with open(json_path, 'w') as f:
         json.dump(subgraphs, f, default=convert)
 
-    # 如果num_rel_update为空，设置默认值为0
     return subgraphs, max(max_degree) if max_degree else 0, max(num_rel_update) if num_rel_update else 0
 
 
@@ -664,7 +586,6 @@ def rwExtractor(drug_id, edge_index, rel_index, shortest_paths, num_rel, sub_num
 
         sub_edge_index, sub_rel_index = subgraph(subsets, edge_index, undirected_rel_index, relabel_nodes=True)
         row_sub, col_sub = sub_edge_index
-        ##因为这里面会涉及到multi-relation，所以在添加子图的时候，要把多条边都添加进去
         new_s_edge_index = sub_edge_index.transpose(1, 0).numpy().tolist()
         new_s_value = [1 for _ in range(len(new_s_edge_index))]
         new_s_rel = sub_rel_index.numpy().tolist()
@@ -678,7 +599,7 @@ def rwExtractor(drug_id, edge_index, rel_index, shortest_paths, num_rel, sub_num
         sp_value = edge_index_value[:, 2]
 
         for i in range(len(sp_edge_index)):
-            if sp_value[i] == 1:  ##也是保证多关系的边全部在数据里
+            if sp_value[i] == 1:
                 continue
             else:
                 s_edge_index.append(sp_edge_index[i].tolist())

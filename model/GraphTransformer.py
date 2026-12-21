@@ -6,7 +6,7 @@ sys.path.append(BASEDIR)
 import torch
 import math
 from torch.nn import TransformerEncoderLayer, TransformerEncoder, BCEWithLogitsLoss
-from torch_geometric.nn import GCNConv, SAGEConv, GCN2Conv, GATConv, ECConv, global_mean_pool, GINConv
+from torch_geometric.nn import GCNConv, SAGEConv, GCN2Conv, GATConv, NNConv, global_mean_pool, GINConv
 from torch.nn import Linear, Sequential, ReLU
 from torch_geometric.nn.conv import MessagePassing
 
@@ -140,9 +140,8 @@ class MultiheadAttention(MessagePassing):
         return data_dash
 
     def denominator(self, qs, ks):
-        ##qs [num_node, num_heads, depth]
         all_ones = torch.ones([ks.shape[0]]).to(qs.device)
-        ks_sum = torch.einsum("nhm,n->hm", ks, all_ones)  # ks_sum refers to O_k in the paper
+        ks_sum = torch.einsum("nhm,n->hm", ks, all_ones) 
         return torch.einsum("nhm,hm->nh", qs, ks_sum)
 
     def forward(self, x, sp_edge_index, sp_value, edge_rel):
@@ -150,25 +149,25 @@ class MultiheadAttention(MessagePassing):
         rel_embedding = self.rel_embedding(edge_rel)
         q = self.wq(x)
         k = self.wk(x)
-        v = self.wv(x).view(x.shape[0],self.num_heads,self.depth) ##[nodes_num, num_heads, depth]
+        v = self.wv(x).view(x.shape[0],self.num_heads,self.depth) 
 
         row, col = sp_edge_index
-        query_end, key_start = q[col], k[row] ##[edge_nums, num_heads, depths]
+        query_end, key_start = q[col], k[row] 
         query_end += rel_embedding
         key_start += rel_embedding
 
         query_end = query_end.view(sp_edge_index.shape[1],self.num_heads,self.depth)
         key_start = key_start.view(sp_edge_index.shape[1],self.num_heads,self.depth)
 
-        edge_attn_num = torch.einsum("ehd,ehd->eh", query_end, key_start) ##[edge_nums, num_heads]
+        edge_attn_num = torch.einsum("ehd,ehd->eh", query_end, key_start)
         data_normalizer = 1.0 / torch.sqrt(torch.sqrt(torch.tensor(edge_attn_num.shape[-1], dtype=torch.float32)))
         edge_attn_num *= data_normalizer
         edge_attn_bias = self.spatial_encoding(sp_value)
         edge_attn_num += edge_attn_bias
 
         attn_normalizer = self.denominator(q.view(x.shape[0],self.num_heads,self.depth), k.view(x.shape[0],self.num_heads,self.depth))
-        edge_attn_dem = attn_normalizer[col] ##[edge_nums, num_heads]
-        attention_weight = edge_attn_num / edge_attn_dem ##[edge_nums, num_heads] ##scaled
+        edge_attn_dem = attn_normalizer[col] 
+        attention_weight = edge_attn_num / edge_attn_dem 
 
         outputs = []
         for i in range(self.num_heads):
@@ -181,12 +180,12 @@ class MultiheadAttention(MessagePassing):
 
 
 class GraphTransformer(torch.nn.Module):
-    def __init__(self, layer_num = 3, embedding_dim = 64, num_heads = 4, num_rel = 10, dropout = 0.2, type = 'graph'): ##type指示的是graph还是node，也就是对应的是图级别的表示学习，还是节点级别的表示学习
+    def __init__(self, layer_num = 3, embedding_dim = 64, num_heads = 4, num_rel = 10, dropout = 0.2, type = 'graph'):
         super(GraphTransformer, self).__init__()
 
         self.type = type
-        self.rel_encoder = torch.nn.Embedding(num_rel, embedding_dim)  ##权重共享的
-        self.spatial_encoder = SpatialEncoding(embedding_dim)  ##这两个是权重共享的
+        self.rel_encoder = torch.nn.Embedding(num_rel, embedding_dim)
+        self.spatial_encoder = SpatialEncoding(embedding_dim)
 
         self.encoder = torch.nn.ModuleList()
         for i in range(layer_num - 1):
@@ -199,8 +198,6 @@ class GraphTransformer(torch.nn.Module):
 
 
     def forward(self, feature, data):
-
-        ##首先就是按照edge index计算attn_weight, 然后按照权重聚合就可以了！！
         x = feature
         graph_embedding_layer = []
         attn_layer = []
@@ -209,27 +206,22 @@ class GraphTransformer(torch.nn.Module):
             graph_embedding_layer.append(x)
             attn_layer.append(attn)
 
-        #all_out = torch.stack([x for x in graph_embedding_layer])
-
 
         if self.type == 'graph':
             ##pooling
             sub_representation = []
             for index, drug_mol_graph in enumerate(data.to_data_list()):
-                sub_embedding = x[(data.batch == index).nonzero().flatten()]  ##第index个图中的各个节点的表示，[atom_number, emd_dim]
+                sub_embedding = x[(data.batch == index).nonzero().flatten()]
                 sub_representation.append(sub_embedding)
-            representation = global_mean_pool(x, batch=data.batch)  ##每个drug分子的图的表示
+            representation = global_mean_pool(x, batch=data.batch)
         else:
-            ##只返回第一个
             sub_representation = []
             for index, drug_subgraph in enumerate(data.to_data_list()):
                 sub_embedding = x[(data.batch == index).nonzero().flatten()]
                 #print(sub_embedding.shape)
-                sub_representation.append(sub_embedding) ##只取那个节点的embedding
+                sub_representation.append(sub_embedding)
             #print(x.shape)
             #print(data.id.shape)
             representation = x[data.id.nonzero().flatten()]
 
         return representation, sub_representation, attn_layer
-
-        ##对于节点级别的表示，需要每一层的级联，然后做最后的互信息最大化，这个层级的优化可能要考虑一下，但是最终落到的还是节点和图

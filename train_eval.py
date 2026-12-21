@@ -11,21 +11,17 @@ import os
 
 def train(loop, model, optimizer):
     correct, total_loss = 0, 0
-    main_loss = 0  # 主任务损失
-    contrast_loss = 0  # 对比学习损失
+    main_loss = 0  
+    contrast_loss = 0  
     model.train()
 
     prob_all = []
     label_all = []
 
     for data in loop:
-        # # Debug: 打印 data 的内容和结构
-        # print(f"data structure in loop: {data}")
-        # print(f"data types: {[type(d) for d in data]}")
 
         try:
-            # 检查是否使用 GPU
-            device = model.device  # **确保所有数据在同一个设备**
+            device = model.device
             
             if torch.cuda.is_available():
                 data_mol1, data_drug1, target1, smiles1 = data[0].to(device), data[1].to(device), data[2].to(device), data[3].to(device)
@@ -34,16 +30,8 @@ def train(loop, model, optimizer):
                 data_mol1, data_drug1, target1, smiles1 = data[0].to(device), data[1].to(device), data[2].to(device), data[3].to(device)
                 data_mol2, data_drug2, target2, smiles2 = data[4].to(device), data[5].to(device), data[6].to(device), data[7].to(device)
 
-            # print(f"[DEBUG] data_mol2 type after .cuda() or .cpu(): {type(data_mol2)}")
-
-            
-            # # Debug: 确保数据类型在传递到 forward 之前是正确的
-            # print(f"[DEBUG] data_mol2 type before forward: {type(data_mol2)}")
-            # print(f"[DEBUG] data_mol2 structure before forward: {data_mol2}")
-
             optimizer.zero_grad(set_to_none=True)
 
-            # 前向传播
             predicts, loss = model(
                 drug1_mol=data_mol1,
                 drug1_subgraph=data_drug1,
@@ -51,32 +39,22 @@ def train(loop, model, optimizer):
                 drug2_subgraph=data_drug2,
                 drug1_smiles=smiles1,
                 drug2_smiles=smiles2,
-                drug1_target=target1,  # **新增**
-                drug2_target=target2   # **新增**
+                drug1_target=target1,  
+                drug2_target=target2   
             )
 
-
-            # # Debug: 检查预测结果和损失
-            # print(f"predicts shape: {predicts.shape}, loss value: {loss.item()}")
-
-            # 反向传播
             loss.backward()
-
-            # 更新梯度
             optimizer.step()
 
             prob_all.append(predicts)
             label_all.append(data_mol1.y)
 
-            # 计算总损失和分量损失
             batch_size = num_graphs(data_mol1)
             total_loss += loss.item() * batch_size
             
-            # 如果使用对比学习，分别记录主任务损失和对比损失
             has_contrastive = True
             
             if has_contrastive and model.training:
-                # 近似计算对比损失部分 (假设对比损失占总损失的比例由contrastive_weight决定)
                 cl_weight = model.contrastive_weight
                 if cl_weight > 0:
                     base_loss = loss.item() / (1 + cl_weight)
@@ -92,7 +70,6 @@ def train(loop, model, optimizer):
             print(f"Error during training loop: {e}")
             raise e
 
-    # 计算指标
     train_loss = total_loss / len(loop)
     avg_main_loss = main_loss / len(loop)
     avg_contrast_loss = contrast_loss / len(loop) if contrast_loss > 0 else 0
@@ -100,9 +77,8 @@ def train(loop, model, optimizer):
     prob_all = torch.concat(prob_all).cpu().detach().numpy()
     train_acc, train_f1, train_auc, train_aupr = get_score(label_all, prob_all)
 
-    # 获取当前模态权重（修改这部分）
     modal_weights = None
-    # 尝试多种可能的属性名称
+
     if hasattr(model, 'cross_modal_fusion') and hasattr(model.cross_modal_fusion, 'get_modal_weights'):
         modal_weights = model.cross_modal_fusion.get_modal_weights()
     elif hasattr(model, 'fusion_module') and hasattr(model.fusion_module, 'get_modal_weights'):
@@ -110,7 +86,6 @@ def train(loop, model, optimizer):
     elif hasattr(model, 'fusion') and hasattr(model.fusion, 'get_modal_weights'):
         modal_weights = model.fusion.get_modal_weights()
     
-    # 打印训练结果和权重
     print(f"Training Results - Accuracy: {train_acc}, F1: {train_f1}, AUC: {train_auc}, AUPR: {train_aupr}, Loss: {train_loss}")
 
     has_contrastive = True
@@ -136,8 +111,7 @@ def eval(loader, model):
 
     with torch.no_grad():
         for idx, data in enumerate(loader):
-            # 检查是否使用 GPU
-            device = model.device  # **确保所有数据在同一个设备**
+            device = model.device
             
             if torch.cuda.is_available():
                 data_mol1, data_drug1, target1, smiles1 = data[0].to(device), data[1].to(device), data[2].to(device), data[3].to(device)
@@ -146,8 +120,6 @@ def eval(loader, model):
                 data_mol1, data_drug1, target1, smiles1 = data[0].to(device), data[1].to(device), data[2].to(device), data[3].to(device)
                 data_mol2, data_drug2, target2, smiles2 = data[4].to(device), data[5].to(device), data[6].to(device), data[7].to(device)
 
-
-            # 前向传播
             predicts, loss = model(
                 drug1_mol=data_mol1,
                 drug1_subgraph=data_drug1,
@@ -159,7 +131,6 @@ def eval(loader, model):
                 drug2_target=target2
             )
 
-            ##获取指标
             prob_all.append(predicts)
             label_all.append(data_mol1.y)
             total_loss += loss.item() * num_graphs(data_mol1)
@@ -180,8 +151,7 @@ def test(loader, model):
 
     with torch.no_grad():
         for idx, data in enumerate(loader):
-            # 检查是否使用 GPU
-            device = model.device  # **确保所有数据在同一个设备**
+            device = model.device  
             
             if torch.cuda.is_available():
                 data_mol1, data_drug1, target1, smiles1 = data[0].to(device), data[1].to(device), data[2].to(device), data[3].to(device)
@@ -190,7 +160,6 @@ def test(loader, model):
                 data_mol1, data_drug1, target1, smiles1 = data[0].to(device), data[1].to(device), data[2].to(device), data[3].to(device)
                 data_mol2, data_drug2, target2, smiles2 = data[4].to(device), data[5].to(device), data[6].to(device), data[7].to(device)
 
-            # 前向传播
             predicts, loss = model(
                 drug1_mol=data_mol1,
                 drug1_subgraph=data_drug1,
@@ -202,7 +171,6 @@ def test(loader, model):
                 drug2_target=target2
             )
 
-            ##获取指标
             prob_all.append(predicts)
             label_all.append(data_mol1.y)
             total_loss += loss.item() * num_graphs(data_mol1)

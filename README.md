@@ -24,25 +24,33 @@ MHGCL is mainly tested in a Linux environment, and its dependencies are listed b
 | pandas          | 2.2.3    |
 | numpy           | 1.26.4   |
 
+## Run MHGCL
 
-# Run MHGCL
+Run the commands from the repository root. The default command `python main.py` trains on DrugBank with adaptive subgraph extraction.
 
+### One-time setup on Linux
 
-You can train MHGCL with the following command:
-
+The loader expects `drugbank_target_embeddings.pt` in each dataset directory. Create links to the KEGG and OGB-biokg embeddings and prepare the directories for probability sampling.
 
 ```bash
-python main.py
+ln -s kegg_target_embeddings.pt dataset/kegg/drugbank_target_embeddings.pt
+ln -s ogbl_target_embeddings.pt dataset/ogbl-biokg/drugbank_target_embeddings.pt
+mkdir -p data/drugbank/probability data/kegg/probability
 ```
 
+Without cached subgraphs or PageRank data, the first run on DrugBank or KEGG builds a dense matrix in system RAM. The matrix alone requires about 126 GiB for KEGG.
 
-or
+### Training
 
+Choose one command for the dataset you want to train on.
 
 ```bash
+# DrugBank
 python main.py --dataset drugbank --extractor adaptive
+
+# KEGG
+python main.py --dataset kegg --extractor adaptive
+
+# OGB-biokg
+python main.py --dataset ogbl-biokg --extractor adaptive
 ```
-
-
-
-

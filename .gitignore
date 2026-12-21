@@ -1,0 +1,14 @@
+# Python and operating system files
+__pycache__/
+*.py[cod]
+.DS_Store
+._*
+
+# Generated subgraphs and training outputs
+/data/
+/best_save/
+/weight_records/
+
+# Local embedding aliases from the README
+/dataset/kegg/drugbank_target_embeddings.pt
+/dataset/ogbl-biokg/drugbank_target_embeddings.pt
